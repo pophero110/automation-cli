@@ -1,0 +1,54 @@
+#!/bin/bash
+
+python3 - <<EOF
+import os
+import sqlite3
+import csv
+import sys
+
+def get_screentime_data():
+    db_path = os.path.expanduser("~/Library/Application Support/Knowledge/knowledgeC.db")
+
+    if not os.path.exists(db_path):
+        print("Error: Cannot access database. Ensure Full Disk Access is granted to Terminal.", file=sys.stderr)
+        return []
+
+    try:
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+
+        query = """
+        SELECT
+            ZVALUESTRING,
+            SUM(ZENDDATE - ZSTARTDATE) as total_duration
+        FROM ZOBJECT
+        WHERE ZSTREAMNAME = '/app/usage'
+        AND datetime(ZSTARTDATE + 978307200, 'unixepoch') >= date('now', '-1 day')
+        GROUP BY ZVALUESTRING
+        ORDER BY total_duration DESC;
+        """
+
+        cursor.execute(query)
+        rows = cursor.fetchall()
+        conn.close()
+        return rows
+    except Exception as e:
+        print(f"SQL Error: {e}", file=sys.stderr)
+        return []
+
+def format_duration(seconds):
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    if hours > 0:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
+
+data = get_screentime_data()
+
+writer = csv.writer(sys.stdout)
+writer.writerow(["App", "Duration"])
+
+for app_id, duration in data:
+    app_name = app_id.split('.')[-1] if '.' in app_id else app_id
+    writer.writerow([app_name, format_duration(duration)])
+EOF
